@@ -81,14 +81,25 @@ subpackage's internal class-registration order.
   changing either the blend or smoothing logic, since both assume segments are
   wider than `blend_width`. It only distributes weights onto bones that
   already exist; creating the segments is Blender's own Edit Armature →
-  Subdivide. Chain detection (`_detect_chain`) is by name: `<name>`,
+  Subdivide. Chain detection (`_detect_chain`) is naming first: `<name>`,
   `<name>.001`, … is exactly how Rigify names a limb's deform segments (every
   segment is created as `DEF-upper_arm.L` and Blender's unique-naming appends
   the number, see `make_deform_bone` in Rigify's `limb_rigs.py`), which is the
-  case this operator was built for. Chain detection lives in the `source_vg`
-  update callback, not `invoke()`, so changing Source VG inside the dialog
-  re-detects instead of leaving a stale chain from the originally active
-  group.
+  case this operator was built for. Only when that finds fewer than two bones
+  does it fall back to the hierarchy walk: tip-ward from the bone named like
+  the source group, through the one child per step that is collinear with the
+  *first* bone's axis (0.1° tolerance) and attached at the parent's tail
+  (connected, or unconnected with its head on the tail). That walk
+  deliberately differs from Select Bone Chain's `_walk_chain`, which follows
+  every connected child: it would run past a subdivided thigh into the shin
+  and foot, and the split math projects onto one straight axis, so a bent
+  chain would be split wrongly. The tolerance is tight because a few degrees
+  of IK pre-bend at a knee or elbow has to end the chain. The mirror pass
+  flips each name, and falls back to detecting from the mirrored group when a
+  flipped name is missing or unchanged (a segment with no side suffix). Chain
+  detection lives in the `source_vg` update callback, not `invoke()`, so
+  changing Source VG inside the dialog re-detects instead of leaving a stale
+  chain from the originally active group.
 
 ## Building & Releasing
 
@@ -124,13 +135,15 @@ this add-on's geometry-heavy operators. Manual regression checklist:
 5. Run Normalize All Weights on a mesh with multiple vertex groups.
 6. Split Coaxial Weights: on a Rigify rig, put a limb's weights in one group
    (e.g. `DEF-upper_arm.L`) and confirm the dialog lists `DEF-upper_arm.L`,
-   `DEF-upper_arm.L.001`, …. Verify with `blend_width = 0` it's a hard cut,
-   with `blend_width > 0` the boundary blends smoothly, and `smooth_iterations
-   > 0` further softens it without changing total per-vertex weight. Repeat
-   with Mirror Vertex Groups enabled on a mirrored mesh and confirm the
-   mirrored chain splits too. With the dialog open, switch Source VG to
-   another group and confirm Bone Chain re-detects. Open it on a single bone
-   and confirm the in-dialog warning explains why it can't split.
+   `DEF-upper_arm.L.001`, …. Then rename a segment of a straight chain and
+   confirm the hierarchy fallback still finds it but stops at a bent child
+   (thigh → shin). Verify with `blend_width = 0` it's a hard cut, with
+   `blend_width > 0` the boundary blends smoothly, and `smooth_iterations > 0`
+   further softens it without changing total per-vertex weight. Repeat with
+   Mirror Vertex Groups enabled on a mirrored mesh and confirm the mirrored
+   chain splits too. With the dialog open, switch Source VG to another group
+   and confirm Bone Chain re-detects. Open it on a single bone and confirm the
+   in-dialog warning explains why it can't split.
 7. In Edit Armature mode, select a bone with a connected chain (some
    `use_connect` children/parent) and a branch point; run **Select Bone
    Chain** from the new "Bone Chain" sidebar panel and confirm it selects the

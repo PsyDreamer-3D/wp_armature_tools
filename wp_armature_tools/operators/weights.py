@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import math
 import textwrap
 
 import bpy
@@ -53,12 +54,33 @@ class WPAT_OT_normalize_all_weights(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def _detect_chain(arm, base_name):
+# Edit Armature > Subdivide produces exactly collinear segments, so this only
+# needs to absorb float error. Kept tight on purpose: rigs often give a knee or
+# elbow a few degrees of IK pre-bend, and that joint must end the chain.
+_COLLINEAR_COS = math.cos(math.radians(0.1))
+
+
+def _continues_chain(parent, child, axis):
+    """True if child carries on parent's segment: pointing along the chain axis,
+    and attached at parent's tail (connected, or unconnected with its head on
+    the tail, which is how hand-built straight chains often end up)."""
+    direction = child.tail_local - child.head_local
+    if direction.length < 1e-6:
+        return False
+    if direction.normalized().dot(axis) < _COLLINEAR_COS:
+        return False
+    if child.use_connect:
+        return True
+    gap_tol = 1e-4 * max((parent.tail_local - parent.head_local).length, 1e-6)
+    return (child.head_local - parent.tail_local).length <= gap_tol
+
+
+def _chain_by_name(arm, base_name):
     """[base_name, base_name.001, base_name.002, …] for as long as those bones
     exist. This is how Rigify names a limb's deform segments (DEF-upper_arm.L,
     DEF-upper_arm.L.001, …: every segment is created with the same name and
     Blender's unique-naming appends the number), and also what Edit Armature >
-    Subdivide produces. Empty if base_name isn't a bone."""
+    Subdivide produces."""
     if base_name not in arm.bones:
         return []
     chain = [base_name]
@@ -67,6 +89,44 @@ def _detect_chain(arm, base_name):
         chain.append(f"{base_name}.{i:03d}")
         i += 1
     return chain
+
+
+def _chain_by_hierarchy(arm, base_name):
+    """The straight run of bones starting at base_name, ignoring names.
+
+    Walks tip-ward only: the source group carries the first segment's name, so
+    anything root-ward isn't part of what gets split. Each step needs exactly
+    one child continuing the segment. Collinearity is checked against the
+    first bone's axis rather than the previous bone's, so slight per-joint
+    drift can't add up to a bend. A bent joint (the knee after a subdivided
+    thigh), or two candidate children, ends the chain.
+    """
+    bone = arm.bones.get(base_name)
+    if bone is None:
+        return []
+    axis = bone.tail_local - bone.head_local
+    if axis.length < 1e-6:
+        return [bone.name]
+    axis.normalize()
+
+    chain = [bone]
+    while True:
+        nxt = [c for c in chain[-1].children if _continues_chain(chain[-1], c, axis)]
+        if len(nxt) != 1:
+            break
+        chain.append(nxt[0])
+    return [b.name for b in chain]
+
+
+def _detect_chain(arm, base_name):
+    """Naming first, since that's the Rigify layout this operator was built
+    for and it's unambiguous when it matches. The hierarchy walk is the
+    fallback for renamed segments or rigs with their own naming scheme.
+    Empty if base_name isn't a bone."""
+    named = _chain_by_name(arm, base_name)
+    if len(named) >= 2:
+        return named
+    return _chain_by_hierarchy(arm, base_name)
 
 
 def _on_source_vg_changed(self, context):
@@ -85,12 +145,12 @@ def _chain_problem(source_vg, names):
     Shared by draw() (shown before OK is pressed) and execute() (report)."""
     if not names:
         return (
-            f"No bone chain for '{source_vg}': the group name must match a bone, "
-            f"with the other segments named '{source_vg}.001', '{source_vg}.002', …"
+            f"No bone named '{source_vg}': the source group's name must match "
+            f"the first bone of the chain, or list the bones manually"
         )
     if len(names) == 1:
         return (
-            f"'{names[0]}' is a single bone. "
+            f"'{names[0]}' has no '{names[0]}.001' or straight, attached child to split into. "
             f"Subdivide it first (Edit Armature > Armature > Subdivide) "
             f"or list 2+ bones manually"
         )
@@ -99,7 +159,7 @@ def _chain_problem(source_vg, names):
 
 class WPAT_OT_split_coaxial_weights(bpy.types.Operator):
     """Split a vertex group across a chain of existing bones, by each vertex's position along the chain.
-The chain is the bone named like the group plus its <name>.001, <name>.002 segments (Rigify, Subdivide)"""
+The chain is the bone named like the group plus its <name>.001, <name>.002 segments (Rigify, Subdivide), or else its straight run of child bones"""
     bl_idname = "wpat.split_coaxial_weights"
     bl_label = "Split Coaxial Weights"
     bl_options = {'REGISTER', 'UNDO'}
@@ -111,7 +171,7 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
     source_vg: bpy.props.StringProperty(name="Source VG", update=_on_source_vg_changed)
     bone_chain: bpy.props.StringProperty(
         name="Bone Chain",
-        description="Comma-separated bone names in axis order (auto-detected from the Source VG's bone and its <name>.001, <name>.002 segments)",
+        description="Comma-separated bone names in axis order (auto-detected from the Source VG's bone: <name>.001, <name>.002 segments, or else its straight run of child bones)",
     )
 
     blend_width: bpy.props.FloatProperty(
@@ -462,7 +522,14 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
         if mesh.use_mirror_vertex_groups and mirror_axes_active:
             mir_source = bpy.utils.flip_name(self.source_vg)
             if mir_source != self.source_vg:
-                mir_bones  = [bpy.utils.flip_name(n) for n in bone_names]
+                # Flipped names keep a hand-typed chain working. Fall back to
+                # walking the mirrored side's hierarchy when a flipped name is
+                # missing, or didn't change at all (a segment renamed without
+                # a side suffix): trusting that one would split the mirrored
+                # group onto a bone of the source side.
+                mir_bones = [bpy.utils.flip_name(n) for n in bone_names]
+                if not all(m != n and m in arm.bones for m, n in zip(mir_bones, bone_names)):
+                    mir_bones = _detect_chain(arm, mir_source)
                 mir_result = self._do_split_chain(obj, arm_obj, mir_source, mir_bones, self.blend_width)
                 if mir_result is not None:
                     mir_counts, mir_sorted_names = mir_result

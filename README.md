@@ -144,8 +144,11 @@ generates `DEF-upper_arm.L`, `DEF-upper_arm.L.001`, … for each arm and leg
 segment), and the weights sit in the first segment's group: Ctrl+click the
 first segment (`DEF-upper_arm.L`) and run **Split Coaxial Weights**. The
 dialog finds the rest of the chain by name: that bone's `.001`, `.002`, …
-segments. The dialog shows every bone it found, and warns before you press OK
-if there are fewer than two.
+segments. If that finds fewer than two bones, it falls back to the hierarchy:
+starting at the selected bone, it follows each child that carries on in a
+straight line from its parent's tail, and stops at a bend, so renamed segments
+are still found but the shin below a thigh isn't. The dialog shows every bone
+it found, and warns before you press OK if there are fewer than two.
 
 **The bone is one long bone you want cut**: **Split Coaxial Weights** doesn't
 cut bones itself. Run **Armature → Subdivide** on the bone in Edit Armature
@@ -155,9 +158,9 @@ come back to Weight Paint and split its group as above.
 **Blend Width** gives a soft transition at each joint instead of a hard cut,
 and **Smooth Iterations** relaxes it further.
 
-Bones that aren't named as a chain can be typed into the **Bone Chain** field
-as a comma-separated list. Changing **Source VG** in the dialog re-detects the
-chain and replaces whatever was typed there.
+Bones that aren't named or parented as a chain can be typed into the **Bone
+Chain** field as a comma-separated list. Changing **Source VG** in the dialog
+re-detects the chain and replaces whatever was typed there.
 
 ### Keymap
 

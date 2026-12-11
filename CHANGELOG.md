@@ -10,6 +10,7 @@ All notable changes to Weight Paint Armature Tools are documented here.
 ### Fixed
 - **Split Coaxial Weights**: changing **Source VG** in the dialog now re-detects the bone chain. Before, the chain stayed on whichever group was active when the dialog opened, so the split targeted the wrong bones or failed with "Bone(s) not found".
 - **Split Coaxial Weights**: a chain with fewer than two bones is now flagged inside the dialog before OK is pressed, and the error says what to do: the group name must match the chain's first bone, and a single bone has to be subdivided first (Edit Armature → Subdivide). The old message, "At least two bones are required in the chain", didn't say why. The tooltip now says the operator splits weights across *existing* bones.
+- **Split Coaxial Weights** falls back to the bone hierarchy when name-based detection (`<name>`, `<name>.001`, …, as Rigify names a limb's deform segments) finds fewer than two bones: from the bone named like the source group, it follows children that continue in a straight line from their parent's tail and stops at a bend. Renamed segments are found this way; before, they were missed. The mirror pass also falls back to this detection when a flipped name is missing or unchanged.
 
 ## [1.9.1] — 2026-07-19
 
