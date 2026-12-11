@@ -5,7 +5,7 @@ import textwrap
 
 import bpy
 
-from ..core.utils import get_armature_object
+from ..core.utils import find_armature_with_bone, get_armature_object
 
 
 class WPAT_OT_assign_automatic_from_bones(bpy.types.Operator):
@@ -129,12 +129,26 @@ def _detect_chain(arm, base_name):
     return _chain_by_hierarchy(arm, base_name)
 
 
+def _split_armature(context, source_vg, bone_names=()):
+    """The armature whose bones the split targets. With several Armature
+    modifiers on the mesh, the first one's rig is often not the one holding
+    the source group's bone (a body rig listed before a hair rig), so look for
+    the bone by name: the source group first, then the first hand-typed chain
+    bone. Fall back to the first linked armature so validation can still say
+    which bones are missing and where."""
+    for name in (source_vg, *bone_names[:1]):
+        arm_obj = find_armature_with_bone(context, name)
+        if arm_obj is not None:
+            return arm_obj
+    return get_armature_object(context)
+
+
 def _on_source_vg_changed(self, context):
     # Re-detect whenever Source VG changes (including the assignment in
     # invoke()), so the Bone Chain field never shows the chain of a group the
     # user has since switched away from. Overwrites a hand-typed chain on
     # purpose: a new source group invalidates it.
-    arm_obj = get_armature_object(context)
+    arm_obj = _split_armature(context, self.source_vg)
     if arm_obj is None:
         return
     self.bone_chain = ", ".join(_detect_chain(arm_obj.data, self.source_vg))
@@ -206,13 +220,15 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
 
     def draw(self, context):
         obj     = context.active_object
-        arm_obj = get_armature_object(context)
         layout  = self.layout
         names   = self._parse_chain(self.bone_chain)
+        arm_obj = _split_armature(context, self.source_vg, names)
 
         layout.prop_search(self, "source_vg", obj, "vertex_groups", text="Source VG")
         layout.prop(self, "bone_chain", text="Bone Chain")
         layout.label(text="Comma-separated, in axis order", icon='INFO')
+        # With several Armature modifiers it isn't obvious which rig is used.
+        layout.label(text=f"Armature: {arm_obj.name}", icon='ARMATURE_DATA')
 
         # Show per-bone validity at a glance.
         arm = arm_obj.data
@@ -479,15 +495,14 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
     # ------------------------------------------------------------------
 
     def execute(self, context):
-        obj     = context.active_object
-        arm_obj = get_armature_object(context)
-        arm     = arm_obj.data
-
+        obj = context.active_object
         if self.source_vg not in obj.vertex_groups:
             self.report({'ERROR'}, f"Vertex group '{self.source_vg}' not found")
             return {'CANCELLED'}
 
         bone_names = self._parse_chain(self.bone_chain)
+        arm_obj    = _split_armature(context, self.source_vg, bone_names)
+        arm        = arm_obj.data
 
         problem = _chain_problem(self.source_vg, bone_names)
         if problem:

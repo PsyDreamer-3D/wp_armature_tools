@@ -24,7 +24,7 @@ Split into the standard four-subpackage layout:
 wp_armature_tools/
 ├── __init__.py          # orchestration only — hot-reload guard, register/unregister
 ├── blender_manifest.toml
-├── core/utils.py         # get_armature_object, is_cloudrig, tag_redraw_all, _any_solo_active
+├── core/utils.py         # get_armature_object(s), find_armature_with_bone, is_cloudrig, tag_redraw_all, _any_solo_active
 ├── operators/
 │   ├── bone_layers.py    # WPAT_OT_clear_solo, WPAT_OT_bone_layers_popup
 │   ├── pose.py           # toggle/clear pose operators
@@ -96,10 +96,15 @@ subpackage's internal class-registration order.
   chain would be split wrongly. The tolerance is tight because a few degrees
   of IK pre-bend at a knee or elbow has to end the chain. The mirror pass
   flips each name, and falls back to detecting from the mirrored group when a
-  flipped name is missing or unchanged (a segment with no side suffix). Chain
-  detection lives in the `source_vg` update callback, not `invoke()`, so
-  changing Source VG inside the dialog re-detects instead of leaving a stale
-  chain from the originally active group.
+  flipped name is missing or unchanged (a segment with no side suffix). The
+  target armature comes from `_split_armature` (the linked rig that has the
+  source group's bone), not `get_armature_object()`, which returns only the
+  first Armature modifier's rig. A mesh deformed by a body rig plus a hair rig
+  broke on exactly that. The rest of the add-on (panel, M popup, pose
+  operators) still uses the first modifier; widening that is a separate
+  decision. Chain detection lives in the `source_vg` update callback, not
+  `invoke()`, so changing Source VG inside the dialog re-detects instead of
+  leaving a stale chain from the originally active group.
 
 ## Building & Releasing
 
@@ -143,7 +148,8 @@ this add-on's geometry-heavy operators. Manual regression checklist:
    Mirror Vertex Groups enabled on a mirrored mesh and confirm the mirrored
    chain splits too. With the dialog open, switch Source VG to another group
    and confirm Bone Chain re-detects. Open it on a single bone and confirm the
-   in-dialog warning explains why it can't split.
+   in-dialog warning explains why it can't split. On a mesh with two Armature
+   modifiers, confirm a group whose bone is in the second rig is found.
 7. In Edit Armature mode, select a bone with a connected chain (some
    `use_connect` children/parent) and a branch point; run **Select Bone
    Chain** from the new "Bone Chain" sidebar panel and confirm it selects the

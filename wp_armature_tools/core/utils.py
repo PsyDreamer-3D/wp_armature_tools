@@ -22,6 +22,29 @@ def get_armature_object(context):
     return None
 
 
+def get_armature_objects(context):
+    """Every armature linked to the active mesh by an Armature modifier, in
+    modifier-stack order, without duplicates. A mesh can be deformed by more
+    than one rig (e.g. a body rig plus a separate hair rig), and
+    get_armature_object() only returns the first."""
+    obj = context.active_object
+    result = []
+    if obj and obj.type == 'MESH':
+        for mod in obj.modifiers:
+            if mod.type == 'ARMATURE' and mod.object and mod.object not in result:
+                result.append(mod.object)
+    return result
+
+
+def find_armature_with_bone(context, bone_name):
+    """The first linked armature (see get_armature_objects) that has a bone
+    named bone_name, or None."""
+    for arm_obj in get_armature_objects(context):
+        if bone_name in arm_obj.data.bones:
+            return arm_obj
+    return None
+
+
 def is_cloudrig(arm_obj) -> bool:
     """Return True if this armature is managed by CloudRig.
 
