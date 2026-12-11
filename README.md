@@ -20,7 +20,7 @@ Located in the **N-panel → Armature** tab while in Weight Paint mode.
 | **Bone Layers / Collections** | Opens the bone layer popup. Shows a *Clear Solo* button when a solo is active. Hidden for CloudRig rigs. |
 | **Bone Selection** | **Select Bone Chain** and **Extend Bone Chain** — selects the connected bone chain through the active bone by walking `use_connect` parent/child links, stopping at branches (multiple connected children) or disconnected joins. *Extend* adds the chain to the current selection instead of replacing it. |
 | **Pose** | **Auto IK**, **X-Axis Mirror**, **Relative Mirror**, and **Affect Only Locations** toggles — the same controls Blender exposes only in Pose Mode's header, wired directly to `pose.use_auto_ik` / `pose.use_mirror_x` / `pose.use_mirror_relative` and `tool_settings.use_transform_pivot_point_align`. **Clear Bone Transforms** — clears location, rotation, and scale on the selected bones (`pose.transforms_clear`), disabled when the armature is in Rest Position. |
-| **Weight Utilities** | **Assign Automatic Weights** and **Assign Envelope Weights** — assign weights from the linked armature's selected bones (distance-based or bone-envelope), wrapping `paint.weight_from_bones`. **Normalize All Weights** — normalizes all vertex groups so weights sum to 1. **Split Weights Along Bone Chain** — splits one vertex group across a chain of existing bones by each vertex's position along the chain, with optional blend width and boundary smoothing. Built for Rigify-style segmented limbs (`DEF-upper_arm.L`, `DEF-upper_arm.L.001`, …); see [Splitting a bone's weights](#splitting-a-bones-weights). |
+| **Weight Utilities** | **Assign Automatic Weights** and **Assign Envelope Weights** — assign weights from the linked armature's selected bones (distance-based or bone-envelope), wrapping `paint.weight_from_bones`. **Normalize All Weights** — normalizes all vertex groups so weights sum to 1. **Split Weights Along Bone Chain** — splits one vertex group across a chain of existing bones by each vertex's position along the chain, with optional blend width and boundary smoothing. Built for Rigify-style segmented limbs (`DEF-upper_arm.L`, `DEF-upper_arm.L.001`, …). **Subdivide Bone & Split Weights** — cuts the selected bone into N segments and splits its weights across them in one step, without leaving Weight Paint (see [Splitting a bone's weights](#splitting-a-bones-weights)). |
 
 ### Bone Chain Selection (all armature modes)
 
@@ -132,12 +132,12 @@ That's the [PsyDreamer-3D extensions repository](https://github.com/PsyDreamer-3
 
 ### Splitting a bone's weights
 
-**Split Weights Along Bone Chain** works on the bone you **Ctrl+click** in
-Weight Paint, which also makes that bone's vertex group the active one. Making
-the group active in the Vertex Groups list does the same thing. The bone needs
-a vertex group of its own: if it has none, clicking it leaves the previously
-active group active, and the operator would act on that group's bone instead,
-so check the Vertex Groups list first.
+Two operators, depending on whether the segments already exist. Both work on
+the bone you **Ctrl+click** in Weight Paint, which also makes that bone's
+vertex group the active one. Making the group active in the Vertex Groups list
+does the same thing. The bone needs a vertex group of its own: if it has none,
+clicking it leaves the previously active group active, and the operators would
+act on that group's bone instead, so check the Vertex Groups list first.
 
 **The bone is already segmented** (e.g. a Rigify limb, which by default
 generates `DEF-upper_arm.L`, `DEF-upper_arm.L.001`, … for each arm and leg
@@ -151,17 +151,25 @@ are still found but the shin below a thigh isn't. The dialog shows the
 armature and every bone it found, and warns before you press OK if there are
 fewer than two.
 
-**The bone is one long bone you want cut**: **Split Weights Along Bone Chain**
-doesn't cut bones itself. Run **Armature → Subdivide** on the bone in Edit
-Armature mode first (it names the new segments `<name>.001`, `<name>.002`, …),
-then come back to Weight Paint and split its group as above.
+**The bone is one long bone you want cut**: Ctrl+click it and run **Subdivide
+Bone & Split Weights**, choose the **Number of Cuts**, and press OK. It
+subdivides the bone with Blender's own Subdivide and splits its group across
+the new segments, all from Weight Paint mode. Other bones' selection isn't
+changed. With the armature's **X-Axis Mirror** (Edit-mode symmetry) on, which
+the dialog lets you toggle, the mirrored bone is cut too and its group split
+the same way.
 
-**Blend Width** gives a soft transition at each joint instead of a hard cut,
-and **Smooth Iterations** relaxes it further.
+On a generated Rigify rig, change the limb's segment count in the metarig and
+regenerate instead: bones you add to the generated rig have none of Rigify's
+constraints, and the next regenerate removes them.
 
-Bones that aren't named or parented as a chain can be typed into the **Bone
-Chain** field as a comma-separated list. Changing **Source VG** in the dialog
-re-detects the chain and replaces whatever was typed there.
+Both have **Blend Width**, for a soft transition at each joint instead of a
+hard cut, and **Smooth Iterations** to relax it further.
+
+For **Split Weights Along Bone Chain**, bones that aren't named or parented as
+a chain can be typed into the **Bone Chain** field as a comma-separated list.
+Changing **Source VG** in the dialog re-detects the chain and replaces
+whatever was typed there.
 
 ### Keymap
 

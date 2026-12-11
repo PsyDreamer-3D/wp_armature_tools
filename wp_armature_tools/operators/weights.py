@@ -165,7 +165,7 @@ def _chain_problem(source_vg, names):
     if len(names) == 1:
         return (
             f"'{names[0]}' has no '{names[0]}.001' or straight, attached child to split into. "
-            f"Subdivide it first (Edit Armature > Armature > Subdivide) "
+            f"To cut it, use Subdivide Bone & Split Weights instead, "
             f"or list 2+ bones manually"
         )
     return None
@@ -265,7 +265,8 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
         """Return the list of stripped, non-empty bone name strings."""
         return [n.strip() for n in bone_chain_str.split(",") if n.strip()]
 
-    def _do_split_chain(self, obj, arm_obj, source_vg_name, bone_names, blend_width=0.0):
+    @staticmethod
+    def _do_split_chain(obj, arm_obj, source_vg_name, bone_names, blend_width=0.0):
         """Distribute source_vg_name's weights across N bones along their shared axis.
 
         Bones are sorted by their head position along the axis so the caller
@@ -571,4 +572,166 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
                         )
 
         self.report({'INFO'}, msg)
+        return {'FINISHED'}
+
+
+def _subdivided_segments(edit_bones, original_name, new_names):
+    """The bones Subdivide cut original_name into, root to tip: the original
+    (which keeps its name as the first segment) followed by the new bones in
+    its child chain. Found by walking children that were just created rather
+    than by name, because when original_name.001 already exists (a Rigify DEF
+    chain) Blender's unique-naming skips ahead and the numbers stop being in
+    order."""
+    chain = [original_name]
+    current = edit_bones[original_name]
+    while True:
+        nxt = [c for c in current.children if c.name in new_names]
+        if len(nxt) != 1:
+            break
+        current = nxt[0]
+        chain.append(current.name)
+    return chain
+
+
+class WPAT_OT_subdivide_bone_split_weights(bpy.types.Operator):
+    """Subdivide the active vertex group's bone into a chain and split that group's weights across the new segments.
+Follows the armature's Edit-mode X-Axis Mirror (symmetry): the mirrored bone is cut and its group split too"""
+    bl_idname = "wpat.subdivide_bone_split_weights"
+    bl_label = "Subdivide Bone & Split Weights"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    number_cuts: bpy.props.IntProperty(
+        name="Number of Cuts",
+        description="Cuts made in the bone; it ends up as this many plus one segments",
+        min=1, max=100, default=1,
+    )
+    blend_width: bpy.props.FloatProperty(
+        name="Blend Width",
+        description=(
+            "Width of the soft transition zone at each cut, as a fraction of the "
+            "bone's length. 0 = hard cut."
+        ),
+        min=0.0, max=0.5, default=0.05, subtype='FACTOR',
+    )
+    smooth_iterations: bpy.props.IntProperty(
+        name="Smooth Iterations",
+        description=(
+            "Edge-topology-aware smoothing passes applied to each cut. "
+            "0 = off. Uses the same uniform Laplacian as Blender's Weight Paint smooth."
+        ),
+        min=0, max=10, default=0,
+    )
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        if context.mode != 'PAINT_WEIGHT' or not (obj and obj.type == 'MESH'):
+            return False
+        vg = obj.vertex_groups.active
+        return vg is not None and find_armature_with_bone(context, vg.name) is not None
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=300)
+
+    def draw(self, context):
+        layout = self.layout
+        vg = context.active_object.vertex_groups.active
+        arm_obj = find_armature_with_bone(context, vg.name)
+        layout.label(text=f"{vg.name}  ({arm_obj.name})", icon='BONE_DATA')
+        # The armature's own Edit-mode symmetry setting, shown here because
+        # it decides whether the twin is cut too and it's otherwise only
+        # reachable from Edit mode.
+        row = layout.row()
+        row.prop(arm_obj.data, "use_mirror_x", text="X-Axis Mirror")
+        twin = bpy.utils.flip_name(vg.name)
+        if arm_obj.data.use_mirror_x and twin != vg.name and twin in arm_obj.data.bones:
+            row.label(text=f"also {twin}", icon='MOD_MIRROR')
+        layout.prop(self, "number_cuts")
+        layout.prop(self, "blend_width")
+        layout.prop(self, "smooth_iterations")
+
+    def execute(self, context):
+        mesh_obj = context.active_object
+        bone_name = mesh_obj.vertex_groups.active.name
+        arm_obj = find_armature_with_bone(context, bone_name)
+        if arm_obj is None:
+            self.report({'ERROR'}, f"No linked armature has a bone named '{bone_name}'")
+            return {'CANCELLED'}
+
+        # Linked or overridden armatures can't enter Edit mode. Say so plainly
+        # instead of letting mode_set fail halfway with the mesh switched out of
+        # Weight Paint.
+        for id_ in (arm_obj, arm_obj.data):
+            if id_.library is not None or id_.override_library is not None:
+                self.report({'ERROR'}, f"'{arm_obj.name}' is linked or a library override; its bones can't be subdivided here")
+                return {'CANCELLED'}
+        if arm_obj.name not in context.view_layer.objects or not arm_obj.visible_get():
+            self.report({'ERROR'}, f"'{arm_obj.name}' must be visible to subdivide its bones")
+            return {'CANCELLED'}
+
+        # Deliberate bpy.ops exceptions (see AGENTS.md "Key design decisions"):
+        # mode_set has no data-API equivalent, and armature.subdivide is reused
+        # rather than rebuilt, because copying every EditBone field (roll,
+        # B-Bone, envelope, collections, inherit flags) from Python would be a
+        # worse copy of Blender's own. Active object is set right before each
+        # mode_set, like Clear Bone Transforms.
+        bpy.ops.object.mode_set(mode='OBJECT')
+        context.view_layer.objects.active = arm_obj
+        try:
+            bpy.ops.object.mode_set(mode='EDIT')
+            edit_bones = arm_obj.data.edit_bones
+            targets = [edit_bones[bone_name]]
+            # Subdivide normally gets the mirror twin from the
+            # selected_editable_bones context member, which adds it when
+            # Edit-mode X-Axis Mirror is on. Overriding that member to aim at
+            # one bone (and leave the user's selection alone) bypasses it, so
+            # add the twin here. A center bone flips to its own name; passing
+            # it twice would subdivide it twice.
+            if arm_obj.data.use_mirror_x:
+                twin = edit_bones.get(bpy.utils.flip_name(bone_name))
+                if twin is not None and twin.name != bone_name:
+                    targets.append(twin)
+            originals = [b.name for b in targets]
+
+            before = {b.name for b in edit_bones}
+            with context.temp_override(selected_editable_bones=targets):
+                result = bpy.ops.armature.subdivide(number_cuts=self.number_cuts)
+            new_names = {b.name for b in edit_bones} - before
+            chains = [_subdivided_segments(edit_bones, n, new_names) for n in originals]
+        finally:
+            # Always get the user back to Weight Paint on the mesh, even if a
+            # step above raised.
+            bpy.ops.object.mode_set(mode='OBJECT')
+            context.view_layer.objects.active = mesh_obj
+            bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+
+        if 'FINISHED' not in result or not new_names:
+            self.report({'ERROR'}, f"Subdivide didn't cut '{bone_name}'")
+            return {'CANCELLED'}
+
+        parts = []
+        for chain in chains:
+            source = chain[0]
+            if len(chain) < 2:
+                parts.append(f"{source}: not cut")
+                continue
+            if source not in mesh_obj.vertex_groups:
+                # A mirror twin with no group of its own: the bone is cut, but
+                # there are no weights to split.
+                parts.append(f"{source}: cut into {len(chain)}, no group to split")
+                continue
+            split = WPAT_OT_split_coaxial_weights._do_split_chain(
+                mesh_obj, arm_obj, source, chain, self.blend_width)
+            if split is None:
+                parts.append(f"{source}: cut into {len(chain)}, weights not split")
+                continue
+            counts, sorted_names = split
+            if self.smooth_iterations > 0:
+                vgs = mesh_obj.vertex_groups
+                for a, b in zip(sorted_names, sorted_names[1:]):
+                    WPAT_OT_split_coaxial_weights._smooth_boundaries(
+                        mesh_obj, vgs[a], vgs[b], self.smooth_iterations)
+            parts.append(f"{source} → " + ", ".join(f"{n}: {c}v" for n, c in counts.items()))
+
+        self.report({'INFO'}, " | ".join(parts))
         return {'FINISHED'}

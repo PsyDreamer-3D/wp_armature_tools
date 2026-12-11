@@ -6,7 +6,13 @@ from .pose import (
     WPAT_OT_toggle_pose_position,
     WPAT_OT_clear_bone_transforms,
 )
-from .weights import WPAT_OT_normalize_all_weights, WPAT_OT_split_coaxial_weights, WPAT_OT_assign_automatic_from_bones, WPAT_OT_assign_automatic_from_envelopes
+from .weights import (
+    WPAT_OT_normalize_all_weights,
+    WPAT_OT_split_coaxial_weights,
+    WPAT_OT_subdivide_bone_split_weights,
+    WPAT_OT_assign_automatic_from_bones,
+    WPAT_OT_assign_automatic_from_envelopes,
+)
 
 classes = (
     WPAT_OT_select_bone_chain,
@@ -19,6 +25,7 @@ classes = (
     WPAT_OT_assign_automatic_from_envelopes,
     WPAT_OT_normalize_all_weights,
     WPAT_OT_split_coaxial_weights,
+    WPAT_OT_subdivide_bone_split_weights,
 )
 
 # Accumulated keymap entries for clean unregister.

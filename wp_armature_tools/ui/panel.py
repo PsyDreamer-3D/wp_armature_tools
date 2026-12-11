@@ -97,6 +97,7 @@ class WPAT_PT_armature_panel(bpy.types.Panel):
         col.operator("wpat.assign_automatic_from_envelopes", icon_value=get_icon("assign_automatic_from_envelopes"))
         col.operator("wpat.normalize_all_weights",  icon='MOD_VERTEX_WEIGHT')
         col.operator("wpat.split_coaxial_weights",  icon='BONE_DATA')
+        col.operator("wpat.subdivide_bone_split_weights", icon='MOD_EDGESPLIT')
 
         layout.separator()
 
