@@ -174,8 +174,11 @@ def _chain_problem(source_vg, names):
 class WPAT_OT_split_coaxial_weights(bpy.types.Operator):
     """Split a vertex group across a chain of existing bones, by each vertex's position along the chain.
 The chain is the bone named like the group plus its <name>.001, <name>.002 segments (Rigify, Subdivide), or else its straight run of child bones"""
+    # bl_idname and the class name intentionally don't match bl_label: the
+    # operator was once labeled "Split Coaxial Weights", and the ID stays as-is
+    # so users' keymaps, Quick Favorites and scripts that call it still resolve.
     bl_idname = "wpat.split_coaxial_weights"
-    bl_label = "Split Coaxial Weights"
+    bl_label = "Split Weights Along Bone Chain"
     bl_options = {'REGISTER', 'UNDO'}
 
     # The update callback also fires for bpy.ops kwargs. Keep source_vg declared

@@ -28,7 +28,7 @@ wp_armature_tools/
 ├── operators/
 │   ├── bone_layers.py    # WPAT_OT_clear_solo, WPAT_OT_bone_layers_popup
 │   ├── pose.py           # toggle/clear pose operators
-│   └── weights.py        # normalize + split-coaxial-weights operators
+│   └── weights.py        # normalize + split-weights-along-bone-chain operators
 ├── properties/preferences.py  # WPATPreferences (keymap UI)
 └── ui/panel.py            # WPAT_PT_armature_panel
 ```
@@ -73,38 +73,40 @@ subpackage's internal class-registration order.
   rewrite of stable, already-shipped behavior that nobody asked for. Each call
   site sets `view_layer.objects.active` immediately before the
   matching `mode_set`, so context is never ambiguous at the call site.
-- **Split Coaxial Weights** (`operators/weights.py`) generalizes a hard 2-bone
-  cut into an N-bone chain: each internal boundary gets its own smoothstep
-  blend zone (`blend_width`) and, optionally, a Laplacian boundary smooth
-  (`smooth_iterations`) run pairwise across every adjacent bone in the sorted
-  chain. See the class docstrings for the exact math — worth reading before
-  changing either the blend or smoothing logic, since both assume segments are
-  wider than `blend_width`. It only distributes weights onto bones that
-  already exist; creating the segments is Blender's own Edit Armature →
-  Subdivide. Chain detection (`_detect_chain`) is naming first: `<name>`,
-  `<name>.001`, … is exactly how Rigify names a limb's deform segments (every
-  segment is created as `DEF-upper_arm.L` and Blender's unique-naming appends
-  the number, see `make_deform_bone` in Rigify's `limb_rigs.py`), which is the
-  case this operator was built for. Only when that finds fewer than two bones
-  does it fall back to the hierarchy walk: tip-ward from the bone named like
-  the source group, through the one child per step that is collinear with the
-  *first* bone's axis (0.1° tolerance) and attached at the parent's tail
-  (connected, or unconnected with its head on the tail). That walk
-  deliberately differs from Select Bone Chain's `_walk_chain`, which follows
-  every connected child: it would run past a subdivided thigh into the shin
-  and foot, and the split math projects onto one straight axis, so a bent
-  chain would be split wrongly. The tolerance is tight because a few degrees
-  of IK pre-bend at a knee or elbow has to end the chain. The mirror pass
-  flips each name, and falls back to detecting from the mirrored group when a
-  flipped name is missing or unchanged (a segment with no side suffix). The
-  target armature comes from `_split_armature` (the linked rig that has the
-  source group's bone), not `get_armature_object()`, which returns only the
-  first Armature modifier's rig. A mesh deformed by a body rig plus a hair rig
-  broke on exactly that. The rest of the add-on (panel, M popup, pose
-  operators) still uses the first modifier; widening that is a separate
-  decision. Chain detection lives in the `source_vg` update callback, not
-  `invoke()`, so changing Source VG inside the dialog re-detects instead of
-  leaving a stale chain from the originally active group.
+- **Split Weights Along Bone Chain** (`operators/weights.py`; label renamed
+  from "Split Coaxial Weights", `bl_idname` deliberately still
+  `wpat.split_coaxial_weights` so keymaps, Quick Favorites and scripts keep
+  working) generalizes a hard 2-bone cut into an N-bone chain: each internal
+  boundary gets its own smoothstep blend zone (`blend_width`) and, optionally,
+  a Laplacian boundary smooth (`smooth_iterations`) run pairwise across every
+  adjacent bone in the sorted chain. See the class docstrings for the exact
+  math — worth reading before changing either the blend or smoothing logic,
+  since both assume segments are wider than `blend_width`. It only distributes
+  weights onto bones that already exist; creating the segments is Blender's
+  own Edit Armature → Subdivide. Chain detection (`_detect_chain`) is naming
+  first: `<name>`, `<name>.001`, … is exactly how Rigify names a limb's deform
+  segments (every segment is created as `DEF-upper_arm.L` and Blender's
+  unique-naming appends the number, see `make_deform_bone` in Rigify's
+  `limb_rigs.py`), which is the case this operator was built for. Only when
+  that finds fewer than two bones does it fall back to the hierarchy walk:
+  tip-ward from the bone named like the source group, through the one child
+  per step that is collinear with the *first* bone's axis (0.1° tolerance) and
+  attached at the parent's tail (connected, or unconnected with its head on
+  the tail). That walk deliberately differs from Select Bone Chain's
+  `_walk_chain`, which follows every connected child: it would run past a
+  subdivided thigh into the shin and foot, and the split math projects onto
+  one straight axis, so a bent chain would be split wrongly. The tolerance is
+  tight because a few degrees of IK pre-bend at a knee or elbow has to end the
+  chain. The mirror pass flips each name, and falls back to detecting from the
+  mirrored group when a flipped name is missing or unchanged (a segment with
+  no side suffix). The target armature comes from `_split_armature` (the
+  linked rig that has the source group's bone), not `get_armature_object()`,
+  which returns only the first Armature modifier's rig. A mesh deformed by a
+  body rig plus a hair rig broke on exactly that. The rest of the add-on
+  (panel, M popup, pose operators) still uses the first modifier; widening
+  that is a separate decision. Chain detection lives in the `source_vg` update
+  callback, not `invoke()`, so changing Source VG inside the dialog re-detects
+  instead of leaving a stale chain from the originally active group.
 
 ## Building & Releasing
 
@@ -138,18 +140,19 @@ this add-on's geometry-heavy operators. Manual regression checklist:
 4. Toggle Pose/Rest position, run Clear Bone Transforms in Pose position;
    confirm it re-enters Weight Paint mode afterward.
 5. Run Normalize All Weights on a mesh with multiple vertex groups.
-6. Split Coaxial Weights: on a Rigify rig, put a limb's weights in one group
-   (e.g. `DEF-upper_arm.L`) and confirm the dialog lists `DEF-upper_arm.L`,
-   `DEF-upper_arm.L.001`, …. Then rename a segment of a straight chain and
-   confirm the hierarchy fallback still finds it but stops at a bent child
-   (thigh → shin). Verify with `blend_width = 0` it's a hard cut, with
-   `blend_width > 0` the boundary blends smoothly, and `smooth_iterations > 0`
-   further softens it without changing total per-vertex weight. Repeat with
-   Mirror Vertex Groups enabled on a mirrored mesh and confirm the mirrored
-   chain splits too. With the dialog open, switch Source VG to another group
-   and confirm Bone Chain re-detects. Open it on a single bone and confirm the
-   in-dialog warning explains why it can't split. On a mesh with two Armature
-   modifiers, confirm a group whose bone is in the second rig is found.
+6. Split Weights Along Bone Chain: on a Rigify rig, put a limb's weights in
+   one group (e.g. `DEF-upper_arm.L`) and confirm the dialog lists
+   `DEF-upper_arm.L`, `DEF-upper_arm.L.001`, …. Then rename a segment of a
+   straight chain and confirm the hierarchy fallback still finds it but stops
+   at a bent child (thigh → shin). Verify with `blend_width = 0` it's a hard
+   cut, with `blend_width > 0` the boundary blends smoothly, and
+   `smooth_iterations > 0` further softens it without changing total
+   per-vertex weight. Repeat with Mirror Vertex Groups enabled on a mirrored
+   mesh and confirm the mirrored chain splits too. With the dialog open,
+   switch Source VG to another group and confirm Bone Chain re-detects. Open
+   it on a single bone and confirm the in-dialog warning explains why it can't
+   split. On a mesh with two Armature modifiers, confirm a group whose bone is
+   in the second rig is found.
 7. In Edit Armature mode, select a bone with a connected chain (some
    `use_connect` children/parent) and a branch point; run **Select Bone
    Chain** from the new "Bone Chain" sidebar panel and confirm it selects the

@@ -20,7 +20,7 @@ Located in the **N-panel → Armature** tab while in Weight Paint mode.
 | **Bone Layers / Collections** | Opens the bone layer popup. Shows a *Clear Solo* button when a solo is active. Hidden for CloudRig rigs. |
 | **Bone Selection** | **Select Bone Chain** and **Extend Bone Chain** — selects the connected bone chain through the active bone by walking `use_connect` parent/child links, stopping at branches (multiple connected children) or disconnected joins. *Extend* adds the chain to the current selection instead of replacing it. |
 | **Pose** | **Auto IK**, **X-Axis Mirror**, **Relative Mirror**, and **Affect Only Locations** toggles — the same controls Blender exposes only in Pose Mode's header, wired directly to `pose.use_auto_ik` / `pose.use_mirror_x` / `pose.use_mirror_relative` and `tool_settings.use_transform_pivot_point_align`. **Clear Bone Transforms** — clears location, rotation, and scale on the selected bones (`pose.transforms_clear`), disabled when the armature is in Rest Position. |
-| **Weight Utilities** | **Assign Automatic Weights** and **Assign Envelope Weights** — assign weights from the linked armature's selected bones (distance-based or bone-envelope), wrapping `paint.weight_from_bones`. **Normalize All Weights** — normalizes all vertex groups so weights sum to 1. **Split Coaxial Weights** — splits one vertex group across a chain of existing bones by each vertex's position along the chain, with optional blend width and boundary smoothing. Built for Rigify-style segmented limbs (`DEF-upper_arm.L`, `DEF-upper_arm.L.001`, …); see [Splitting a bone's weights](#splitting-a-bones-weights). |
+| **Weight Utilities** | **Assign Automatic Weights** and **Assign Envelope Weights** — assign weights from the linked armature's selected bones (distance-based or bone-envelope), wrapping `paint.weight_from_bones`. **Normalize All Weights** — normalizes all vertex groups so weights sum to 1. **Split Weights Along Bone Chain** — splits one vertex group across a chain of existing bones by each vertex's position along the chain, with optional blend width and boundary smoothing. Built for Rigify-style segmented limbs (`DEF-upper_arm.L`, `DEF-upper_arm.L.001`, …); see [Splitting a bone's weights](#splitting-a-bones-weights). |
 
 ### Bone Chain Selection (all armature modes)
 
@@ -125,25 +125,25 @@ That's the [PsyDreamer-3D extensions repository](https://github.com/PsyDreamer-3
    reset their pose without changing mode.
 6. Use **Assign Automatic Weights** or **Assign Envelope Weights** to
    (re)generate weights from the armature's selected bones, then fine-tune
-   with **Normalize All Weights** or **Split Coaxial Weights**.
+   with **Normalize All Weights** or **Split Weights Along Bone Chain**.
 7. Set **Auto IK**, **X-Axis Mirror**, and **Relative Mirror** under **Pose
    Options** before switching to Pose Mode to test deformation, so bone
    grabs behave as expected without a trip through Pose Mode's own header.
 
 ### Splitting a bone's weights
 
-**Split Coaxial Weights** works on the bone you **Ctrl+click** in Weight
-Paint, which also makes that bone's vertex group the active one. Making the
-group active in the Vertex Groups list does the same thing. The bone needs a
-vertex group of its own: if it has none, clicking it leaves the previously
+**Split Weights Along Bone Chain** works on the bone you **Ctrl+click** in
+Weight Paint, which also makes that bone's vertex group the active one. Making
+the group active in the Vertex Groups list does the same thing. The bone needs
+a vertex group of its own: if it has none, clicking it leaves the previously
 active group active, and the operator would act on that group's bone instead,
 so check the Vertex Groups list first.
 
 **The bone is already segmented** (e.g. a Rigify limb, which by default
 generates `DEF-upper_arm.L`, `DEF-upper_arm.L.001`, … for each arm and leg
 segment), and the weights sit in the first segment's group: Ctrl+click the
-first segment (`DEF-upper_arm.L`) and run **Split Coaxial Weights**. The
-dialog finds the rest of the chain by name: that bone's `.001`, `.002`, …
+first segment (`DEF-upper_arm.L`) and run **Split Weights Along Bone Chain**.
+The dialog finds the rest of the chain by name: that bone's `.001`, `.002`, …
 segments. If that finds fewer than two bones, it falls back to the hierarchy:
 starting at the selected bone, it follows each child that carries on in a
 straight line from its parent's tail, and stops at a bend, so renamed segments
@@ -151,10 +151,10 @@ are still found but the shin below a thigh isn't. The dialog shows the
 armature and every bone it found, and warns before you press OK if there are
 fewer than two.
 
-**The bone is one long bone you want cut**: **Split Coaxial Weights** doesn't
-cut bones itself. Run **Armature → Subdivide** on the bone in Edit Armature
-mode first (it names the new segments `<name>.001`, `<name>.002`, …), then
-come back to Weight Paint and split its group as above.
+**The bone is one long bone you want cut**: **Split Weights Along Bone Chain**
+doesn't cut bones itself. Run **Armature → Subdivide** on the bone in Edit
+Armature mode first (it names the new segments `<name>.001`, `<name>.002`, …),
+then come back to Weight Paint and split its group as above.
 
 **Blend Width** gives a soft transition at each joint instead of a hard cut,
 and **Smooth Iterations** relaxes it further.
