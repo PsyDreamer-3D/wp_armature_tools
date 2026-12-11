@@ -117,6 +117,17 @@ subpackage's internal class-registration order.
   decision. Chain detection lives in the `source_vg` update callback, not
   `invoke()`, so changing Source VG inside the dialog re-detects instead of
   leaving a stale chain from the originally active group.
+- **Clicked-bone guard** (`_clicked_bone_without_group`): both split operators
+  target the bone named like the active vertex group, and Ctrl+clicking a bone
+  in Weight Paint only switches the active group when the bone has one
+  (`vgroup_select_by_name` in `pose_select.cc`). Clicking a groupless bone
+  would otherwise leave an unrelated group active, and the operator would act
+  on a bone the user never clicked. The guard runs in `invoke()` only, since
+  execute-only paths (scripts, F9 redo) name their target explicitly. It only
+  fires when the clicked bone has *no* group, so picking a different group in
+  the list after clicking a bone that has one is respected. Headless Blender
+  skips `invoke()` for `'INVOKE_DEFAULT'`, so test it by calling `invoke()`
+  directly or in the UI.
 - **Subdivide Bone & Split Weights** (`operators/weights.py`) is Blender's
   Subdivide plus the split above in one undo step, run from Weight Paint mode:
   switch to the armature's Edit mode, subdivide the active group's bone (and
@@ -183,7 +194,9 @@ this add-on's geometry-heavy operators. Manual regression checklist:
    and the group's weights are split across them. With the armature's X-Axis
    Mirror on, confirm the twin is cut and split too; with it off, only the one
    side. Change Number of Cuts in the redo panel (F9) and confirm it redoes
-   cleanly. Ctrl+Z should undo the whole thing in one step.
+   cleanly. Ctrl+Z should undo the whole thing in one step. For both
+   operators: Ctrl+click a bone with no vertex group and confirm they refuse
+   with "has no vertex group" instead of acting on the previous group's bone.
 8. In Edit Armature mode, select a bone with a connected chain (some
    `use_connect` children/parent) and a branch point; run **Select Bone
    Chain** from the new "Bone Chain" sidebar panel and confirm it selects the

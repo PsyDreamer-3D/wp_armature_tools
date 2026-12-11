@@ -143,6 +143,44 @@ def _split_armature(context, source_vg, bone_names=()):
     return get_armature_object(context)
 
 
+def _clicked_bone_without_group(context):
+    """Name of the bone Ctrl+clicked in Weight Paint if it has no vertex group
+    on the active mesh, else None.
+
+    Clicking a bone in Weight Paint makes its vertex group active, but only if
+    the group exists (vgroup_select_by_name in pose_select.cc). Otherwise the
+    previously active group stays active, and an operator that targets the
+    active group's bone would silently act on a bone the user didn't click.
+
+    Only the no-group case is caught. A clicked bone that does have a group,
+    with a different group picked in the Vertex Groups list afterward, is a
+    deliberate choice and is left alone. context.pose_object is only set while
+    Weight Paint's bone selection is in use, so without it nothing was clicked.
+    """
+    if context.pose_object is None or context.active_pose_bone is None:
+        return None
+    name = context.active_pose_bone.name
+    if name in context.active_object.vertex_groups:
+        return None
+    return name
+
+
+def _refuse_clicked_bone_without_group(op, context):
+    """Report and return True if invoke() should stop (see
+    _clicked_bone_without_group)."""
+    name = _clicked_bone_without_group(context)
+    if name is None:
+        return False
+    vg = context.active_object.vertex_groups.active
+    active = f" (the active group is still '{vg.name}')" if vg else ""
+    op.report(
+        {'ERROR'},
+        f"Selected bone '{name}' has no vertex group{active}. "
+        f"Select a bone that has one, or create a '{name}' group first",
+    )
+    return True
+
+
 def _on_source_vg_changed(self, context):
     # Re-detect whenever Source VG changes (including the assignment in
     # invoke()), so the Bone Chain field never shows the chain of a group the
@@ -216,6 +254,11 @@ The chain is the bone named like the group plus its <name>.001, <name>.002 segme
         return get_armature_object(context) is not None
 
     def invoke(self, context, event):
+        # Guarded in invoke() only: that's the click-then-run path. Scripts and
+        # the redo panel go straight to execute() and name their source group
+        # explicitly, so a stale bone selection means nothing there.
+        if _refuse_clicked_bone_without_group(self, context):
+            return {'CANCELLED'}
         active_vg = context.active_object.vertex_groups.active
         # Fires _on_source_vg_changed, which fills bone_chain.
         self.source_vg = active_vg.name if active_vg else ""
@@ -631,6 +674,10 @@ Follows the armature's Edit-mode X-Axis Mirror (symmetry): the mirrored bone is 
         return vg is not None and find_armature_with_bone(context, vg.name) is not None
 
     def invoke(self, context, event):
+        # Same invoke-only guard as Split Weights Along Bone Chain. Cutting the
+        # wrong bone is worse than splitting the wrong group: it edits the rig.
+        if _refuse_clicked_bone_without_group(self, context):
+            return {'CANCELLED'}
         return context.window_manager.invoke_props_dialog(self, width=300)
 
     def draw(self, context):

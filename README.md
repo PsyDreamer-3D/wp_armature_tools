@@ -135,9 +135,9 @@ That's the [PsyDreamer-3D extensions repository](https://github.com/PsyDreamer-3
 Two operators, depending on whether the segments already exist. Both work on
 the bone you **Ctrl+click** in Weight Paint, which also makes that bone's
 vertex group the active one. Making the group active in the Vertex Groups list
-does the same thing. The bone needs a vertex group of its own: if it has none,
-clicking it leaves the previously active group active, and the operators would
-act on that group's bone instead, so check the Vertex Groups list first.
+does the same thing. The bone needs a vertex group of its own: if the bone you
+clicked has none, both operators stop and say so, rather than acting on
+whichever group was active before.
 
 **The bone is already segmented** (e.g. a Rigify limb, which by default
 generates `DEF-upper_arm.L`, `DEF-upper_arm.L.001`, … for each arm and leg
