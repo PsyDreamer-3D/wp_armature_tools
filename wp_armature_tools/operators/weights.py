@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import textwrap
+
 import bpy
 
 from ..core.utils import get_armature_object
@@ -51,17 +53,65 @@ class WPAT_OT_normalize_all_weights(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _detect_chain(arm, base_name):
+    """[base_name, base_name.001, base_name.002, …] for as long as those bones
+    exist. This is how Rigify names a limb's deform segments (DEF-upper_arm.L,
+    DEF-upper_arm.L.001, …: every segment is created with the same name and
+    Blender's unique-naming appends the number), and also what Edit Armature >
+    Subdivide produces. Empty if base_name isn't a bone."""
+    if base_name not in arm.bones:
+        return []
+    chain = [base_name]
+    i = 1
+    while f"{base_name}.{i:03d}" in arm.bones:
+        chain.append(f"{base_name}.{i:03d}")
+        i += 1
+    return chain
+
+
+def _on_source_vg_changed(self, context):
+    # Re-detect whenever Source VG changes (including the assignment in
+    # invoke()), so the Bone Chain field never shows the chain of a group the
+    # user has since switched away from. Overwrites a hand-typed chain on
+    # purpose: a new source group invalidates it.
+    arm_obj = get_armature_object(context)
+    if arm_obj is None:
+        return
+    self.bone_chain = ", ".join(_detect_chain(arm_obj.data, self.source_vg))
+
+
+def _chain_problem(source_vg, names):
+    """User-facing explanation when the chain is too short to split, else None.
+    Shared by draw() (shown before OK is pressed) and execute() (report)."""
+    if not names:
+        return (
+            f"No bone chain for '{source_vg}': the group name must match a bone, "
+            f"with the other segments named '{source_vg}.001', '{source_vg}.002', …"
+        )
+    if len(names) == 1:
+        return (
+            f"'{names[0]}' is a single bone. "
+            f"Subdivide it first (Edit Armature > Armature > Subdivide) "
+            f"or list 2+ bones manually"
+        )
+    return None
+
+
 class WPAT_OT_split_coaxial_weights(bpy.types.Operator):
-    """Split a vertex group across N co-axial bones by projecting each vertex onto the combined bone axis.
-Auto-detects the bone chain from the active vertex group name (.001, .002, … suffixes)"""
+    """Split a vertex group across a chain of existing bones, by each vertex's position along the chain.
+The chain is the bone named like the group plus its <name>.001, <name>.002 segments (Rigify, Subdivide)"""
     bl_idname = "wpat.split_coaxial_weights"
     bl_label = "Split Coaxial Weights"
     bl_options = {'REGISTER', 'UNDO'}
 
-    source_vg: bpy.props.StringProperty(name="Source VG")
+    # The update callback also fires for bpy.ops kwargs. Keep source_vg declared
+    # before bone_chain: in 5.3.1 an explicit bone_chain= kwarg survived in
+    # either argument order with this declaration order, i.e. the callback
+    # ran first and the explicit chain then overwrote it.
+    source_vg: bpy.props.StringProperty(name="Source VG", update=_on_source_vg_changed)
     bone_chain: bpy.props.StringProperty(
         name="Bone Chain",
-        description="Comma-separated bone names in axis order (auto-detected from Source VG name)",
+        description="Comma-separated bone names in axis order (auto-detected from the Source VG's bone and its <name>.001, <name>.002 segments)",
     )
 
     blend_width: bpy.props.FloatProperty(
@@ -89,41 +139,23 @@ Auto-detects the bone chain from the active vertex group name (.001, .002, … s
         return get_armature_object(context) is not None
 
     def invoke(self, context, event):
-        obj     = context.active_object
-        arm_obj = get_armature_object(context)
-        arm     = arm_obj.data
-
-        active_vg      = obj.vertex_groups.active
+        active_vg = context.active_object.vertex_groups.active
+        # Fires _on_source_vg_changed, which fills bone_chain.
         self.source_vg = active_vg.name if active_vg else ""
-
-        # Walk the .001 / .002 / … chain starting from the source VG name.
-        chain = []
-        if self.source_vg in arm.bones:
-            chain.append(self.source_vg)
-            i = 1
-            while True:
-                candidate = f"{self.source_vg}.{i:03d}"
-                if candidate in arm.bones:
-                    chain.append(candidate)
-                    i += 1
-                else:
-                    break
-
-        self.bone_chain = ", ".join(chain)
         return context.window_manager.invoke_props_dialog(self, width=380)
 
     def draw(self, context):
         obj     = context.active_object
         arm_obj = get_armature_object(context)
         layout  = self.layout
+        names   = self._parse_chain(self.bone_chain)
 
         layout.prop_search(self, "source_vg", obj, "vertex_groups", text="Source VG")
         layout.prop(self, "bone_chain", text="Bone Chain")
         layout.label(text="Comma-separated, in axis order", icon='INFO')
 
-        # Parse the current field and show per-bone validity at a glance.
-        arm   = arm_obj.data
-        names = [n.strip() for n in self.bone_chain.split(",") if n.strip()]
+        # Show per-bone validity at a glance.
+        arm = arm_obj.data
         if names:
             layout.separator(factor=0.5)
             col = layout.column(align=True)
@@ -133,6 +165,15 @@ Auto-detects the bone chain from the active vertex group name (.001, .002, … s
                     row.label(text=name, icon='BONE_DATA')
                 else:
                     row.label(text=f"{name}  (not found)", icon='ERROR')
+
+        # Explain a short chain up front rather than only failing on OK. The
+        # message is long for one label row, so let it wrap.
+        problem = _chain_problem(self.source_vg, names)
+        if problem:
+            layout.separator(factor=0.5)
+            box = layout.box().column(align=True)
+            for i, line in enumerate(textwrap.wrap(problem, 55)):
+                box.label(text=line, icon='ERROR' if i == 0 else 'BLANK1')
 
         layout.separator(factor=0.5)
         layout.prop(self, "blend_width")
@@ -388,13 +429,18 @@ Auto-detects the bone chain from the active vertex group name (.001, .002, … s
 
         bone_names = self._parse_chain(self.bone_chain)
 
-        if len(bone_names) < 2:
-            self.report({'ERROR'}, "At least two bones are required in the chain")
+        problem = _chain_problem(self.source_vg, bone_names)
+        if problem:
+            self.report({'ERROR'}, problem)
             return {'CANCELLED'}
 
         missing = [n for n in bone_names if n not in arm.bones]
         if missing:
-            self.report({'ERROR'}, f"Bone(s) not found in armature: {', '.join(missing)}")
+            self.report(
+                {'ERROR'},
+                f"Bone(s) not found in '{arm_obj.name}': {', '.join(missing)} "
+                f"(names are case-sensitive)",
+            )
             return {'CANCELLED'}
 
         if len(bone_names) != len(set(bone_names)):

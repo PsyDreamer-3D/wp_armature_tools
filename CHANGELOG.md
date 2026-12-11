@@ -7,6 +7,10 @@ All notable changes to Weight Paint Armature Tools are documented here.
 ### Added
 - Listed in the [PsyDreamer-3D extensions repository](https://github.com/PsyDreamer-3D/extensions): add `https://psydreamer-3d.github.io/extensions/index.json` as a remote repository in Blender 4.2+ and Blender offers each new release as an update. Releases are published there as soon as they're out.
 
+### Fixed
+- **Split Coaxial Weights**: changing **Source VG** in the dialog now re-detects the bone chain. Before, the chain stayed on whichever group was active when the dialog opened, so the split targeted the wrong bones or failed with "Bone(s) not found".
+- **Split Coaxial Weights**: a chain with fewer than two bones is now flagged inside the dialog before OK is pressed, and the error says what to do: the group name must match the chain's first bone, and a single bone has to be subdivided first (Edit Armature → Subdivide). The old message, "At least two bones are required in the chain", didn't say why. The tooltip now says the operator splits weights across *existing* bones.
+
 ## [1.9.1] — 2026-07-19
 
 ### Fixed

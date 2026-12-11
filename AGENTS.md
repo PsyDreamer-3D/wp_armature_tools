@@ -79,7 +79,16 @@ subpackage's internal class-registration order.
   (`smooth_iterations`) run pairwise across every adjacent bone in the sorted
   chain. See the class docstrings for the exact math — worth reading before
   changing either the blend or smoothing logic, since both assume segments are
-  wider than `blend_width`.
+  wider than `blend_width`. It only distributes weights onto bones that
+  already exist; creating the segments is Blender's own Edit Armature →
+  Subdivide. Chain detection (`_detect_chain`) is by name: `<name>`,
+  `<name>.001`, … is exactly how Rigify names a limb's deform segments (every
+  segment is created as `DEF-upper_arm.L` and Blender's unique-naming appends
+  the number, see `make_deform_bone` in Rigify's `limb_rigs.py`), which is the
+  case this operator was built for. Chain detection lives in the `source_vg`
+  update callback, not `invoke()`, so changing Source VG inside the dialog
+  re-detects instead of leaving a stale chain from the originally active
+  group.
 
 ## Building & Releasing
 
@@ -113,11 +122,15 @@ this add-on's geometry-heavy operators. Manual regression checklist:
 4. Toggle Pose/Rest position, run Clear Bone Transforms in Pose position;
    confirm it re-enters Weight Paint mode afterward.
 5. Run Normalize All Weights on a mesh with multiple vertex groups.
-6. Run Split Coaxial Weights on a 2+ bone chain (e.g. `thigh`, `thigh.001`):
-   verify with `blend_width = 0` it's a hard cut, with `blend_width > 0` the
-   boundary blends smoothly, and `smooth_iterations > 0` further softens it
-   without changing total per-vertex weight. Repeat with Mirror Vertex Groups
-   enabled on a mirrored mesh and confirm the mirrored chain splits too.
+6. Split Coaxial Weights: on a Rigify rig, put a limb's weights in one group
+   (e.g. `DEF-upper_arm.L`) and confirm the dialog lists `DEF-upper_arm.L`,
+   `DEF-upper_arm.L.001`, …. Verify with `blend_width = 0` it's a hard cut,
+   with `blend_width > 0` the boundary blends smoothly, and `smooth_iterations
+   > 0` further softens it without changing total per-vertex weight. Repeat
+   with Mirror Vertex Groups enabled on a mirrored mesh and confirm the
+   mirrored chain splits too. With the dialog open, switch Source VG to
+   another group and confirm Bone Chain re-detects. Open it on a single bone
+   and confirm the in-dialog warning explains why it can't split.
 7. In Edit Armature mode, select a bone with a connected chain (some
    `use_connect` children/parent) and a branch point; run **Select Bone
    Chain** from the new "Bone Chain" sidebar panel and confirm it selects the
